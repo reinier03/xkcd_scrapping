@@ -24,6 +24,8 @@ import requests
 import json
 import dill
 import telebot.types
+from selenium.webdriver.remote.webelement import WebElement
+from typing import *
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
@@ -60,24 +62,7 @@ def puede_continuar(scrapper, user, comprobacion = True):
             return True
 
 
-def mostrar_info_usuario(chat_destino, usuario_evaluar, bot: telebot.TeleBot):
-    if not bot.get_chat(usuario_evaluar):
-        bot.send_message(chat_destino, "Ese usuario ni siquiera existe!")
-        return
 
-    with open(bot.get_chat(usuario_evaluar).first_name + ".jpg" if bot.get_chat(usuario_evaluar).first_name else usuario_evaluar + ".jpg", "wb") as file:
-        nombre_archivo = file.name
-        file.write(bot.download_file(bot.get_file(bot.get_chat(usuario_evaluar).photo.small_file_id).file_path))
-        bot.send_document(chat_destino, telebot.types.InputFile(file.name), caption=
-"""
-<b>ID</b>: <code>{}</code>
-<b>Nombre</b>: {}
-<b>Alias (username)</b>: {}
-""".strip().format(usuario_evaluar, bot.get_chat(usuario_evaluar).first_name, "@" + bot.get_chat(usuario_evaluar).username if  bot.get_chat(usuario_evaluar).username else str("No tiene")))
-        
-    os.remove(nombre_archivo)
-
-    return
 
 def debug_txt(scrapper, user):
 
@@ -190,6 +175,9 @@ def get_time(scrapper, user , tz_country = "America/Havana"):
 
 
 def liberar_cola(scrapper, user, bot, mensaje_notificar = True ,notificar_usuarios=True):
+    """
+    Quita el modo ocupado de la publicación en Facebook por determinado usuario, entonces ya lo puede usar cualquier otro que lo haya solicitado
+    """
 
     if not user in list(scrapper.temp_dict):
         if scrapper.cola["uso"] == True:
@@ -231,7 +219,10 @@ def liberar_cola(scrapper, user, bot, mensaje_notificar = True ,notificar_usuari
 
     return True
 
-def obtener_grupos(scrapper, user, all: bool = False):
+def obtener_grupos(scrapper, user, all: bool = False) -> List[WebElement]:
+    """
+    Funcion para obtener los grupos
+    """
     
 
     try:
@@ -336,8 +327,10 @@ def obtener_grupos(scrapper, user, all: bool = False):
 
 #         time.sleep(2)
 
-def envia_fotos_input(scrapper, user, photo_path):
-    
+def envia_fotos_input(scrapper, user, photo_path) -> bool:
+    """
+    Para enviar foto estando en el formulario de publicacion dentro de un grupo
+    """
 
     scrapper.temp_dict[user]["res"] = scrapper.wait.until(ec.any_of(
         lambda driver: driver.find_elements(By.CSS_SELECTOR, "span.f1")[3],
@@ -391,6 +384,9 @@ def envia_fotos_input(scrapper, user, photo_path):
         
 
 def if_cancelar(scrapper, user, bot):
+    """
+    Para verificar si el proceso del publicación fue cancelado (ya sea por el usuario, por el admin o que el plan alcanzó su límite)
+    """
 
     if scrapper.entrada.get_caducidad(user,scrapper) == True:
         return
@@ -400,7 +396,11 @@ def if_cancelar(scrapper, user, bot):
         return liberar_cola(scrapper, user, bot, False, False)
 
 
-def obtener_diferencia_scroll(scrapper, user):
+def obtener_diferencia_scroll(scrapper, user) -> int | float:
+    """
+    Esto es usado internamente para obtener la diferencia de pixeles entre el top de la página y los primeros grupos y así poder hacer un scroll más exacto al interactuar con los grupos para publicar en ellos
+    """
+
     if not scrapper.driver.current_url.endswith("groups/"):
         scrapper.load("https://m.facebook.com/groups/")
     
@@ -433,6 +433,9 @@ def obtener_diferencia_scroll(scrapper, user):
             return scrapper.temp_dict[user]["publicacion"]["lista_grupos"][0].location["y"]
 
 def hacer_scroll(scrapper , user: int, elemento, pasos: int, contador: int = True, esperar = 1.3):
+    """
+    Para realizar scroll entre los grupos de una manera más humana
+    """
     
     if contador:
         #a partir de los ultimos 11 elementos el scroll es inútil
@@ -501,8 +504,8 @@ def give_error(bot, driver, user, texto, foto=True):
     raise Exception(texto)
 
 def limpiar(driver: Chrome):
-    a = ActionChains(driver, 0)
     """Limpia el cache periódicamente"""
+    a = ActionChains(driver, 0)
     driver.switch_to.new_window()
     driver.get('chrome://settings/clearBrowserData')
     ActionChains(driver, 0).send_keys(Keys.TAB, Keys.ENTER).perform()
@@ -583,6 +586,9 @@ def obtener_tiempo(tiempo: float | int):
     
 
 def comprobar_BD(collection):
+    """
+    Comprobar si hay conexión con la base de datos
+    """
     try:
         collection.count_documents({})
         return "ok"
@@ -597,6 +603,10 @@ def comprobar_BD(collection):
         raise Exception("Conecta la Base de Datos!\n\nDescripción del error:\n" + format_exc())
 
 def m_texto(texto, solicitud=False):
+    """
+    Para crear una estructura a cada texto
+    """
+
     if solicitud:
         return "❗ <u><b>Solicitud de Información</b></u> ❗\n\n" + texto
     else:
@@ -625,6 +635,9 @@ def info_message(texto, bot:telebot.TeleBot, temp_dict, user, mensaje_obj=False 
     return temp_dict[user]["info"]
 
 def main_folder():
+    """
+    Devuelve la ruta del archivo main.py (el archivo principal de ejecución)
+    """
     if os.name != "nt":
         if not os.path.dirname(os.path.abspath(__file__)).endswith("app"):
             
@@ -638,12 +651,20 @@ def main_folder():
     
 
 def ver_publicacion(c: telebot.types.CallbackQuery, scrapper, bot: telebot.TeleBot, indice: int, usuario_info=False, cantidad_publicaciones_mostrar = 6):
+    """
+    Para ver la información de la publicación definida
+    
+    Notas:
+    - si el usuario_info no es definido (el ID del usuario) entonces se obtiene del callback.from_user.id
+    - si el usuario está publicando no podrá administrar sus publicaciones (ni borrar, ni agregar), todo esto para evitar errores
+
+    """
     #usuario_info es el usuario del cual esta publicación es
 
     if usuario_info == False:
         usuario_info = c.from_user.id
 
-    if scrapper.cola["uso"] == c.from_user.id:
+    if usuario_info == c.from_user.id and scrapper.cola["uso"] == c.from_user.id:
         p_markup=InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("↩ Volver Atrás", callback_data="p/wl/a/{}".format(indice if indice % cantidad_publicaciones_mostrar == 0 else indice - indice % cantidad_publicaciones_mostrar))],

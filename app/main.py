@@ -6,21 +6,23 @@ from tb_src.usefull_functions import m_texto
 from tb_src.main_classes import scrapping as scrapping
 from tb_src.main_classes import *
 from telebot.types import *
-from tb_src import callbacks, panel_usuario, panel_admin
+from tb_src import callbacks
+from tb_src.paneles import panel_usuario, panel_admin, panel_creador
 import requests
 import shutil
 import os
+import re
+import subprocess
+import json
+import sys
+from traceback import format_exc
+import threading
 import telebot
 from telebot.types import *
 from telebot.handler_backends import ContinueHandling
-import sys
 import dill
-import re
-from traceback import format_exc
-import threading
 from flask import Flask, request
-import subprocess
-import json
+
 # import logging
 
 # logging.basicConfig(
@@ -43,10 +45,12 @@ webhook_url = Si esta variable es definida se usará el metodo webhook, sino pue
 Para dudas o sugerencias contactarme a https://t.me/mistakedelalaif
 """
 
+#-----------------------------------Configurando todo-----------------------------------------------------------
+
 telebot.apihelper.ENABLE_MIDDLEWARE = True
 bot = TelegramBot(os.environ["token"], parse_mode="html", disable_web_page_preview=True)
 
-#----------------------------Configurando la info del bot---------------------------------
+#--------------Configurando la info del bot--------------------
 bot.set_my_description("""
 ¿Estás cansado de que para promocionarte en Facebook tienes que pasar horas publicando en los grupos y haciendo scroll?
 ¡Llegué para tí!
@@ -55,17 +59,21 @@ Conmigo solo tienes que enviarme el enlace de la publicación que quieres que to
 Si tienes dudas o preguntas contacta con @{} (mi creador)""".format(bot.get_chat(1413725506).username).strip())
 
 bot.set_my_short_description("Comparto una publicación automáticamente por todos tus grupos Facebook. Útil para promocionar tus productos")
-#----------------------------Configurando la info del bot---------------------------------
 
-
-#------------------declaring main class--------------------------
+#-----------configurando la clase principal-----------------
 scrapper = scrapping(bot)
-#--------------------------END------------------------------
 
-
+#---------codigo para futuro----------------
 # media_group_clases = {}
 # usuarios = {}
 ## usuarios = {id_usuario_telegram : main_classes.Usuario()}
+
+if scrapper.admin:
+    admin = int(os.environ["admin"])
+    scrapper.admin_markup = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("Contacta con el Administrador 👮‍♂️", "https://t.me/{}".format(scrapper.bot.get_chat(scrapper.admin).username, scrapper.bot.user.username))
+        ]])
 
 
 bot.set_my_commands([
@@ -79,15 +87,7 @@ bot.set_my_commands([
 
 ], BotCommandScopeAllPrivateChats())
 
-
-if scrapper.admin:
-    admin = int(os.environ["admin"])
-    scrapper.admin_markup = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("Contacta con el Administrador 👮‍♂️", "https://t.me/{}".format(scrapper.bot.get_chat(scrapper.admin).username, scrapper.bot.user.username))
-        ]])
-    
-    bot.set_my_commands([
+bot.set_my_commands([
         BotCommand("/help", "Información sobre el bot"),
         BotCommand("/lista_planes", "Para ver TODOS los planes disponibles"),
         BotCommand("/publicaciones", "administra tus publicaciones"),
@@ -96,7 +96,7 @@ if scrapper.admin:
         BotCommand("/panel", "Panel de ajustes")], 
         BotCommandScopeChat(admin))
 
-    bot.set_my_commands([
+bot.set_my_commands([
         BotCommand("/help", "Información sobre el bot"),
         BotCommand("/lista_planes", "Para ver TODOS los planes disponibles"),
         BotCommand("/publicaciones", "administra tus publicaciones"),
@@ -105,22 +105,13 @@ if scrapper.admin:
         BotCommand("/panel", "Panel de ajustes")], 
         BotCommandScopeChat(scrapper.creador))
 
+#------------Variable de entorno en ejecución de render.com que tiene la url---------------
+if os.environ.get("RENDER_EXTERNAL_URL"):
+    os.environ["webhook_url"] = os.environ.get("RENDER_EXTERNAL_URL")
 
-#para evitar repeticion
-# @bot.middleware_handler()
-# def cmd_middleware(bot: telebot.TeleBot, update: telebot.types.Update):
-#     # global scrapper
-
-#     # if update.message:
-#     #     scrapper.entrada.get_caducidad(update.message.from_user.id, scrapper)
-
-#     # elif update.callback_query.message:
-#     #     scrapper.entrada.get_caducidad(update.callback_query.message.from_user.id, scrapper
-
-    
+#---------------------------------Configurando todo END------------------------------------------------------
 
 
-#     return
 
 
 
@@ -149,9 +140,9 @@ def comprobar_venvs(m):
 @bot.message_handler(func=lambda m: m.forward_from or m.text.isdigit())
 def obtener_info(m: telebot.types.Message):
     if m.forward_from:
-        mostrar_info_usuario(m.chat.id, m.forward_from.id, scrapper.bot)
+        panel_usuario.mostrar_info_usuario(m.chat.id, m.forward_from.id, scrapper.bot)
     elif bot.get_chat(int(m.text)):
-        mostrar_info_usuario(m.chat.id, int(m.text), scrapper.bot)
+        panel_usuario.mostrar_info_usuario(m.chat.id, int(m.text), scrapper.bot)
 
     return
 
@@ -173,17 +164,29 @@ def start(m):
     if m.text.strip() == "/admin" and m.from_user.id in [scrapper.admin, scrapper.creador]:
         panel_admin.help_admin(m, bot)
 
+    elif m.from_user.id == scrapper.creador:
+        bot.send_message(m.chat.id, "¿Quieres ver la ayuda para usuarios, administradores o para creador?", reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("Ayuda para creador", callback_data="help/creator")]
+            [InlineKeyboardButton("Ayuda para administradores", callback_data="help/admin")],
+            [InlineKeyboardButton("Ayuda para usuarios", callback_data="help/users")],
+            ]))
+
     elif m.from_user.id == admin:
-        bot.send_message(m.chat.id, "¿Quieres ver la ayuda para administradores o la ayuda para usuarios?", reply_markup=InlineKeyboardMarkup([
+        bot.send_message(m.chat.id, "¿Quieres ver la ayuda para usuarios o administradores?", reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("Ayuda para administradores", callback_data="help/admin")],
             [InlineKeyboardButton("Ayuda para usuarios", callback_data="help/users")]
             ]))
 
-        bot.register_callback_query_handler(panel_admin.help_admin, lambda c: c.data == "help/admin", True)
-        bot.register_callback_query_handler(help_usuario_show, lambda c: c.data == "help/users")
-
     else:
         panel_usuario.help_usuario(m, scrapper)
+
+
+    #-----------------handlers por si aparecieron los callbacks------------------------
+    bot.register_callback_query_handler(lambda c, m=m, bot=bot: panel_admin.help_admin(m, bot), lambda c: c.data == "help/admin", True)
+
+    bot.register_callback_query_handler(lambda c, m=m, scrapper=scrapper: panel_usuario.help_usuario(m, scrapper), lambda c: c.data == "help/users")
+
+    bot.register_callback_query_handler(lambda c, user=m.from_user.id, scrapper=scrapper: panel_creador.comandos_creador(user, scrapper), lambda c: c.data == "help/creator")
         
         
 def help_usuario_show(c):
@@ -216,6 +219,10 @@ Bot desarrollado por:
 
 
 def cu_handler(m):
+    """
+    Define si el usuario puede entrar
+    Retornará True si cumple las condiciones y entrará a la función que le denegará el paso (def cmd_bloqueado)
+    """
 
     if not m.from_user.id in scrapper.entrada.obtener_usuarios():
         return True
@@ -323,21 +330,7 @@ def verificar_publicaciones_cluster(m):
 def cmd_administrar_publicaciones(m):
     bot.delete_message(m.chat.id, m.message_id)
     panel_usuario.opciones_publicaciones(m.from_user.id, scrapper)
-    
-# @bot.message_handler(commands=["cambiar"], func=lambda m: m.from_user.id != scrapper.cola["uso"])
-# def cmd_delete(m):
-#     global scrapper
 
-#     if not scrapper.collection.find_one({"telegram_id": m.from_user.id}) and not user_folder(m.from_user.id, True):
-#         bot.send_message(m.chat.id, m_texto("Ni siquiera me has usado aún!\n\nNo tengo datos tuyos los cuales restablecer\nEnviame /info para comenzar a usarme :D"))
-#         return
-
-
-    
-#     msg = bot.send_message(m.chat.id, m_texto("La opción actual borrará la información que tengo de tu cuenta y tendrías que volver a ingresar todo desde cero nuevamente...\n\nEstás seguro que deseas hacerlo?", True), reply_markup=ReplyKeyboardMarkup(True, True).add("Si", "No"))
-    
-
-#     bot.register_next_step_handler(msg, borrar_question)
 
 
 def borrar_question(m):
@@ -362,32 +355,6 @@ def borrar_question(m):
         bot.send_message(m.chat.id, m_texto("Operación Cancelada con éxito :D"), reply_markup=ReplyKeyboardRemove())
 
     return
-
-
-# @bot.message_handler(commands=["cookies"])
-# def cmd_cookies(m):
-#     global scrapper
-#     if m.from_user.id != scrapper.cola["uso"]:
-#         markup = InlineKeyboardMarkup(
-#                 [
-#                     [InlineKeyboardButton("Recibirlas", callback_data="cookies/recibir")], 
-#                     [InlineKeyboardButton("Cargarlas", callback_data="cookies/cargar")]
-#                 ]
-#             )
-#     else:
-#         markup = InlineKeyboardMarkup(
-#                 [
-#                     [InlineKeyboardButton("Recibirlas", callback_data="cookies/recibir")]
-#                 ]
-#             )
-            
-#     bot.send_message(m.chat.id, "A continuación, aclárame algo... Quieres <b>RECIBIR</b> tus cookies o quieres darme alguna que ya hayas recibido y <b>CARGARLAS</b>?", reply_markup=markup)
-    
-    
-#     bot.register_callback_query_handler(callbacks.cargar_cookies, lambda c: c.data == "cookies/cargar", True)
-#     bot.register_callback_query_handler(callbacks.recibir_cookies, lambda c: c.data == "cookies/recibir", True)
-
-#     return
 
 
             
@@ -660,7 +627,8 @@ def cmd_panel(m: telebot.types.Message):
                 # [InlineKeyboardButton("⛔ Administrar Entrada", callback_data="c/a/pass")],
                 [InlineKeyboardButton("🔁 Cambiar tiempo repetición", callback_data="c/d")],
                 [InlineKeyboardButton("👀 Ver información", callback_data="c/a/w")],
-                [InlineKeyboardButton("Habilitar el modo debug", callback_data="c/a/debug")]
+                [InlineKeyboardButton("Habilitar el modo debug", callback_data="c/a/debug")],
+                [InlineKeyboardButton("Reiniciar bot", callback_data="c/a/restart")]
                 # [InlineKeyboardButton("♻ Reiniciar Bot", callback_data="c/a/reload")]
                 # [InlineKeyboardButton("👥 Administrar Usuarios", callback_data="c/u")]
             ]))
@@ -754,6 +722,26 @@ def cmd_panel_usuario(c):
             scrapper.creador_dict = {"debug_mode": True}
             bot.send_message(c.message.chat.id, "Modo debug activado")
 
+    elif c.data == "c/a/restart":
+        if os.name == "nt":
+            if not "reinicio.cmd" in os.listdir():
+
+                with open("reinicio.cmd", "w") as reinicio_file:
+                    reinicio_file.write("python " + os.path.join(str(main_folder()) ,"main.py") )
+            
+            os.system("reinicio.cmd")
+
+        else:
+            if not "reinicio.sh" in os.listdir():
+                with open("reinicio.sh", "w") as reinicio_file:
+                    reinicio_file.write("python3 " + os.path.join(str(main_folder()),"main.py"))
+            
+            os.chmod("+x reinicio.sh")
+            os.system("reinicio.sh")
+
+        
+        sys.exit()
+
     elif c.data == "c/a/d":
         panel_admin.cambiar_delay(c, scrapper)
 
@@ -768,6 +756,7 @@ def cmd_panel_usuario(c):
     #esto muestra el panel para agregar o ver publicaciones
     elif "c/p" == c.data:
         panel_usuario.opciones_publicaciones(c.from_user.id, scrapper)
+        bot.send_message(1234, "sdfsf")
 
     elif "c/w" == c.data:
         TEXTO = """
@@ -883,7 +872,7 @@ def cmd_command(message):
 
         if message.from_user.id == scrapper.creador:
             if len(dic_temp[message.from_user.id]["comando"]) <= 1:
-                panel_admin.comandos_creador(message.from_user.id, scrapper)
+                panel_creador.comandos_creador(message.from_user.id, scrapper)
                 return
 
                 
@@ -904,7 +893,7 @@ def cmd_command(message):
 
             return
 
-        if panel_admin.comandos_creador(message.from_user.id, scrapper, dic_temp[message.from_user.id]["comando"]):
+        if panel_creador.comandos_creador(message.from_user.id, scrapper, dic_temp[message.from_user.id]["comando"]):
             return
 
 
@@ -958,12 +947,6 @@ def cmd_any(m: telebot.types.Message):
     else:
         bot.send_message(m.chat.id, "Escribe /help, para recibir ayuda")
     
-    # if m.text.lower() == "cancelar operacion" and scrapper.cola["uso"] == m.chat.id:
-    #     liberar_cola(scrapper, m.from_user.id)
-
-    #     bot.send_message("Operación Cancelada exitosamente por el handler")
-    # else:
-        
 
     return
 
@@ -1058,4 +1041,4 @@ if not os.getenv("webhook_url"):
             bot.send_message(int(os.environ.get("admin")), "El bot de publicaciones de Facebook está listo :)\n\nEstoy usando el método polling")
 
     # logging.info("Inicialización del bot @{}, uso del método polling".format(bot.user.username))
-    bot.infinity_polling(timeout=80,)
+    bot.infinity_polling(timeout=80)

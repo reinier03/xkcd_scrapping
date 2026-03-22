@@ -4,7 +4,7 @@ import os
 import traceback
 
 import telebot.types
-from .main_classes import *
+from ..main_classes import *
 
 
 def help_usuario(m, scrapper: scrapping):
@@ -211,6 +211,26 @@ def crear_publicacion_SetTFoto(m: telebot.types.Message, scrapper: scrapping, bo
 
             
     
+
+    return
+
+
+def mostrar_info_usuario(chat_destino, usuario_evaluar, bot: telebot.TeleBot):
+    if not bot.get_chat(usuario_evaluar):
+        bot.send_message(chat_destino, "Ese usuario ni siquiera existe!")
+        return
+
+    with open(bot.get_chat(usuario_evaluar).first_name + ".jpg" if bot.get_chat(usuario_evaluar).first_name else usuario_evaluar + ".jpg", "wb") as file:
+        nombre_archivo = file.name
+        file.write(bot.download_file(bot.get_file(bot.get_chat(usuario_evaluar).photo.small_file_id).file_path))
+        bot.send_document(chat_destino, telebot.types.InputFile(file.name), caption=
+"""
+<b>ID</b>: <code>{}</code>
+<b>Nombre</b>: {}
+<b>Alias (username)</b>: {}
+""".strip().format(usuario_evaluar, bot.get_chat(usuario_evaluar).first_name, "@" + bot.get_chat(usuario_evaluar).username if  bot.get_chat(usuario_evaluar).username else str("No tiene")))
+        
+    os.remove(nombre_archivo)
 
     return
 

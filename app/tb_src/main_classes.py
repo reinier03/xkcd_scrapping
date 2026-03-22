@@ -37,7 +37,21 @@ class TelegramBot(telebot.TeleBot):
             return None
 
 
-    def send_message(self, chat_id, text, parse_mode = None, entities = None, disable_web_page_preview = None, disable_notification = None, protect_content = None, reply_to_message_id = None, allow_sending_without_reply = None, reply_markup = None, timeout = None, message_thread_id = None, reply_parameters = None, link_preview_options = None, business_connection_id = None, message_effect_id = None):
+    def send_message(self, chat_id, text, parse_mode = None, entities = None, disable_web_page_preview = None, disable_notification = None, protect_content = None, reply_to_message_id = None, allow_sending_without_reply = None, reply_markup = None, timeout = None, message_thread_id = None, reply_parameters = None, link_preview_options = None, business_connection_id = None, message_effect_id = None, msg_type: Literal["inf", "req", "err"]=None):
+
+        if re.search("ERROR", text):
+            msg_type = "err"
+
+        if msg_type:
+            match msg_type:
+                case "inf":
+                    text = "❗ <u><b>Solicitud de Información</b></u> ❗\n\n" + text
+
+                case "req":
+                    text = "🆕 <u><b>Mensaje de Información</b></u>\n\n" + text
+
+                case "err":
+                    text = "<b>❌ ¡Error! ❌</b>\n¡La información ingresada es incorrecta!\n\n" + text
 
         if len(text) >= 4000:
 
@@ -46,7 +60,7 @@ class TelegramBot(telebot.TeleBot):
                 if i == (len(text) // 4000 + 1) - 1:
                     return super().send_message(chat_id, text[i * 4000 : (i + 1) * 4000], parse_mode, entities, disable_web_page_preview, disable_notification, protect_content, reply_to_message_id, allow_sending_without_reply, reply_markup, timeout, message_thread_id, reply_parameters, link_preview_options, business_connection_id, message_effect_id)
 
-
+        
                 super().send_message(chat_id, text[i * 4000 : (i + 1) * 4000], parse_mode, entities, disable_web_page_preview, disable_notification, protect_content, reply_to_message_id, allow_sending_without_reply, reply_markup, timeout, message_thread_id, reply_parameters, link_preview_options, business_connection_id, message_effect_id)
 
             
